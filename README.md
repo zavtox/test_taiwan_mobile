@@ -331,6 +331,150 @@ Potential enhancements include:
 - Async execution using Python asyncio.
 - Centralized monitoring and observability.
 
+
+## 14. Storage Architecture
+
+### Current Implementation: In-Memory Storage
+
+The current implementation uses Python in-memory data structures for data management.
+
+No external database or persistent storage is required.
+
+| Component | Storage Mechanism |
+|---|---|
+| User Management | Python Dictionary |
+| Quota Usage | Python Dictionary |
+| Task Management | Python List |
+| Task Execution Status | Python Object Attributes |
+| Application Logs | Console (stdout) |
+
+**Limitations:**
+
+- All application data is lost when the process terminates.
+- Task configurations cannot survive application restarts.
+- Execution history is not persisted.
+- Multiple application instances cannot share in-memory state.
+- Thread locks only provide synchronization within a single process.
+
+This approach is intentional for the initial implementation, allowing the core business logic to be demonstrated without introducing unnecessary infrastructure dependencies.
+
+### Proposed Production Storage Architecture
+
+For production deployment, persistent storage should be introduced.
+
+PostgreSQL is proposed as the primary database.
+
+Suggested database entities:
+
+| Table | Responsibility |
+|---|---|
+| users | User information and daily quota configuration |
+| tasks | Task definitions and scheduling configuration |
+| task_executions | Task execution history and status |
+| quota_usage | Daily quota consumption |
+| task_reservations | Temporary quota reservations |
+
+### Proposed Data Flow
+
+```text
+       Application Services
+                |
+                v
+         Repository Layer
+                |
+                v
+           PostgreSQL
+                |
+       +--------+--------+
+       |        |        |
+       v        v        v
+     Users    Tasks    Quotas
+```
+
+A Repository Pattern is recommended to separate business logic from persistence implementation.
+
+This allows the current in-memory implementation to be replaced with PostgreSQL without requiring significant changes to the core business logic.
+
+### RAM vs Persistent Storage
+
+The proposed architecture does not eliminate RAM usage.
+
+Different storage mechanisms serve different purposes:
+
+| Storage | Responsibility |
+|---|---|
+| RAM | Runtime objects, temporary execution context, caching |
+| PostgreSQL | Persistent configurations, task states, quota records, execution history |
+| Message Broker (Future) | Task distribution between distributed workers |
+
+PostgreSQL will act as the source of truth, while RAM will support runtime processing.
+
+### Distributed Architecture Considerations
+
+When scaling to multiple application instances, in-memory synchronization is no longer sufficient.
+
+The production implementation should consider:
+
+- Database transactions for atomic quota reservation.
+- Unique reservation IDs and reservation lifecycle management.
+- Distributed task claiming to prevent duplicate execution.
+- Idempotency mechanisms for retry-safe execution.
+- Message brokers such as RabbitMQ or Kafka for asynchronous task distribution.
+- Horizontal worker scaling.
+
+## 15. Future Improvements
+
+Potential enhancements include:
+
+- PostgreSQL integration through a Repository Pattern.
+- Persistent task scheduling and execution history.
+- REST API using FastAPI.
+- Distributed scheduling.
+- Message broker integration using RabbitMQ or Kafka.
+- Distributed quota management using atomic database operations.
+- Retry mechanisms with exponential backoff.
+- Dead-letter queue for permanently failed tasks.
+- Idempotency keys and duplicate execution protection.
+- Async execution using Python asyncio.
+- Centralized monitoring and observability.
+
+## 16. Scalability Considerations
+
+For larger workloads, the architecture can evolve into a distributed worker system:
+
+```text
+             API Gateway
+                  |
+                  v
+          Task Management API
+                  |
+                  v
+          Repository Layer
+                  |
+                  v
+              PostgreSQL
+                  |
+                  v
+             Message Broker
+                  |
+          +-------+-------+
+          |       |       |
+          v       v       v
+        Worker  Worker  Worker
+          |       |       |
+          +-------+-------+
+                  |
+                  v
+          Monitoring & Logs
+```
+
+The scheduler becomes responsible for dispatching tasks rather than executing them directly.
+
+Workers can scale horizontally according to task volume.
+
+Quota enforcement should use shared atomic storage mechanisms to maintain consistency across distributed instances.
+
+
 ## 15. Scalability Considerations
 
 For larger workloads, the architecture can evolve into a distributed worker system:
